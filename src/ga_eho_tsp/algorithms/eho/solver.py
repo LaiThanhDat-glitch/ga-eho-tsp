@@ -140,11 +140,14 @@ def _solve_random_key(
 
     evaluations = config.population_size
     history: list[IterationStat] = []
+    best_route_history: list[dict[str, object]] = []
+    last_recorded_route: Route | None = None
     completed = 0
     partial_iteration = False
     pop_size = config.population_size
 
     def record(iteration: int) -> None:
+        nonlocal last_recorded_route
         all_costs = [cost for _, _, clan_costs in clans for cost in clan_costs]
         stat = IterationStat(
             iteration=iteration,
@@ -156,6 +159,13 @@ def _solve_random_key(
             population_diversity=None,
         )
         history.append(stat)
+        if last_recorded_route != best_route:
+            best_route_history.append({
+                "iteration": iteration,
+                "distance": best_distance,
+                "route": list(best_route),
+            })
+            last_recorded_route = best_route
         if progress_callback is not None:
             progress_callback(stat)
 
@@ -282,6 +292,7 @@ def _solve_random_key(
             "preserve_global_best": config.preserve_global_best,
             "lower_bound": lb,
             "upper_bound": ub,
+            "best_route_history": best_route_history,
         },
     )
 
@@ -319,10 +330,13 @@ def _solve_discrete(
     best_distance, best_route = min(initial_candidates, key=lambda item: item[0])
 
     history: list[IterationStat] = []
+    best_route_history: list[dict[str, object]] = []
+    last_recorded_route: Route | None = None
     completed = 0
     partial_iteration = False
 
     def record(iteration: int) -> None:
+        nonlocal last_recorded_route
         costs = [cost for clan in clans for cost in clan.costs]
         stat = IterationStat(
             iteration=iteration,
@@ -334,6 +348,13 @@ def _solve_discrete(
             population_diversity=None,
         )
         history.append(stat)
+        if last_recorded_route != best_route:
+            best_route_history.append({
+                "iteration": iteration,
+                "distance": best_distance,
+                "route": list(best_route),
+            })
+            last_recorded_route = best_route
         if progress_callback is not None:
             progress_callback(stat)
 
@@ -464,6 +485,7 @@ def _solve_discrete(
             "encoding": "permutation",
             "clan_center": "hamming_medoid",
             "clan_best_archive": True,
+            "best_route_history": best_route_history,
         },
     )
 

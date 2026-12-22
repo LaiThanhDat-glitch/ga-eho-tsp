@@ -4,14 +4,11 @@ Bố cục hai panel hiện đại, hệ thống thẻ Card phân cấp thị gi
 bảng số liệu trực quan, biểu đồ thời gian thực và điều phối worker thread an toàn.
 """
 
-from dataclasses import asdict
-import json
 from pathlib import Path
-import re
 import sys
 from time import perf_counter
 import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
@@ -22,6 +19,7 @@ from .controller import ALGORITHMS, RunController, bundled_datasets
 from .controls import ConfigForm, EHOConfigForm, preset_config
 from .export import export_history, export_json
 from .plots import SCHEMATIC, draw_history, draw_route
+from .simulation import SimulationTab
 from .theme import (
     COLORS,
     FONT_BADGE,
@@ -148,27 +146,27 @@ class Application:
         self.badge_algo_var = tk.StringVar(value="GA")
         self.badge_dataset_var = tk.StringVar(value="15Cities")
 
-        # Badge Thuật toán
+        # Badge Thuật toán (không nền màu, chỉ giữ chữ và màu chữ)
         self.badge_algo = tk.Label(
             right_box,
             textvariable=self.badge_algo_var,
             font=FONT_BADGE,
-            bg=COLORS.primary_light,
+            bg=COLORS.surface,
             fg=COLORS.primary,
-            padx=10,
+            padx=8,
             pady=4,
             relief="flat",
         )
         self.badge_algo.pack(side="left", padx=4)
 
-        # Badge Dataset
+        # Badge Dataset (không nền màu, chỉ giữ chữ và màu chữ)
         self.badge_dataset = tk.Label(
             right_box,
             textvariable=self.badge_dataset_var,
             font=FONT_BADGE,
-            bg=COLORS.accent_light,
+            bg=COLORS.surface,
             fg=COLORS.accent,
-            padx=10,
+            padx=8,
             pady=4,
             relief="flat",
         )
@@ -530,11 +528,11 @@ class Application:
 
         route_tab = ttk.Frame(self.tabs, style="Surface.TFrame")
         history_tab = ttk.Frame(self.tabs, style="Surface.TFrame")
-        detail_tab = ttk.Frame(self.tabs, style="Surface.TFrame")
+        self.simulation_tab = SimulationTab(self.tabs)
 
         self.tabs.add(route_tab, text=" Tuyến đường ")
         self.tabs.add(history_tab, text=" Biểu đồ hội tụ ")
-        self.tabs.add(detail_tab, text=" Chi tiết JSON ")
+        self.tabs.add(self.simulation_tab, text=" Mô phỏng thế hệ ")
 
         # Tab Tuyến đường
         self.layout_note = tk.StringVar(value=SCHEMATIC)
@@ -585,26 +583,6 @@ class Application:
             "<Configure>",
             lambda event: self.tour_lbl.configure(wraplength=max(300, event.width - 20)),
         )
-
-        # Tab Chi tiết (ScrolledText)
-        detail_container = tk.Frame(detail_tab, bg=COLORS.surface)
-        detail_container.pack(fill="both", expand=True, padx=4, pady=4)
-
-        self.details = scrolledtext.ScrolledText(
-            detail_container,
-            wrap="none",
-            font=FONT_CODE,
-            width=65,
-            height=15,
-            bg=COLORS.surface,
-            fg=COLORS.text,
-            insertbackground=COLORS.primary,
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=COLORS.border,
-        )
-        self.details.pack(fill="both", expand=True)
-        self.details["state"] = "disabled"
 
     # =========================================================================
     # LOGIC VẬN HÀNH & ĐIỀU PHỐI (GIỮ NGUYÊN HOÀN TOÀN)
@@ -724,7 +702,7 @@ class Application:
 
             draw_route(self.route_figure, p)
             draw_history(self.history_figure, [])
-            self._set_details({"dataset": p.name, "source": p.source, "metadata": dict(p.metadata)})
+            self.simulation_tab.reset(p)
             self.route_canvas.draw_idle()
             self.history_canvas.draw_idle()
 
@@ -787,12 +765,9 @@ class Application:
         self.tile_time.set("0.0s")
 
         self.tour_text.set("Đang tối ưu hành trình…")
-        self._set_details(
-            {
-                "dataset": self.run_problem.name,
-                "source": self.run_problem.source,
-                "config_thuc_chay": asdict(config),
-            }
+        self.simulation_tab.reset(
+            self.run_problem,
+            message="Đang chạy solver…\nSau khi hoàn tất sẽ mở mô phỏng từng thế hệ.",
         )
 
         draw_route(self.route_figure, self.run_problem)
@@ -848,7 +823,7 @@ class Application:
                 self.show_result(payload)
             elif kind == "error":
                 self._set_status_badge(f"Lỗi solver: {payload[0]}", COLORS.danger, "✖")
-                self._set_details({"error": payload[0], "traceback": payload[1]})
+                self.simulation_tab.reset(self.run_problem, message=f"Lỗi solver: {payload[0]}")
                 if not self.closing:
                     messagebox.showerror("Lỗi solver", payload[0], parent=self.root)
                 self._update_actions()
@@ -916,28 +891,8 @@ class Application:
         self.route_canvas.draw_idle()
         self.history_canvas.draw_idle()
 
-        detail = asdict(result)
-        detail["dataset_source"] = p.source
-        detail["dimension"] = p.dimension
-        detail["note"] = (
-            "History hiển thị tối đa 200 snapshot cuối; JSON/CSV xuất đầy đủ. "
-            "Chi phí theo ma trận, không mặc định km."
-        )
-        detail["history"] = detail["history"][-200:]
-        if p.known_optimum is not None and p.known_optimum > 0:
-            detail["relative_gap_percent"] = (
-                100 * (result.best_distance - p.known_optimum) / p.known_optimum
-            )
-        self._set_details(detail)
+        self.simulation_tab.load_result(p, result)
         self._update_actions()
-
-    def _set_details(self, values: dict) -> None:
-        """Hiển thị chi tiết JSON trong tab Chi tiết."""
-        self.details["state"] = "normal"
-        self.details.delete("1.0", "end")
-        text = json.dumps(values, ensure_ascii=False, indent=2)
-        self.details.insert("1.0", text)
-        self.details["state"] = "disabled"
 
     def save(self, kind: str) -> None:
         if self.result is None or self.controller.active:
@@ -987,6 +942,7 @@ class Application:
 
     def _destroy(self) -> None:
         self.root.after_cancel(self.poll_id)
+        self.simulation_tab.cleanup()
         for canvas in (self.route_canvas, self.history_canvas):
             # Hủy draw_idle pending trước khi hủy Tcl interpreter
             idle = canvas._idle_draw_id

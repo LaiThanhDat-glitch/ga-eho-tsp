@@ -337,4 +337,41 @@ def apply_theme(root: tk.Misc) -> ttk.Style:
     # 10. Separator
     style.configure("TSeparator", background=COLORS.border)
 
+    # 11. Treeview (Bảng mô phỏng các thế hệ)
+    style.configure(
+        "Treeview",
+        background=COLORS.surface,
+        fieldbackground=COLORS.surface,
+        foreground=COLORS.text,
+        bordercolor=COLORS.border,
+        font=FONT_SMALL,
+        rowheight=22,
+    )
+    style.configure(
+        "Treeview.Heading",
+        background=COLORS.surface_variant,
+        foreground=COLORS.text,
+        bordercolor=COLORS.border,
+        font=FONT_SMALL_BOLD,
+        padding=(4, 4),
+        relief="flat",
+    )
+    style.map(
+        "Treeview",
+        background=[("selected", COLORS.primary_light)],
+        foreground=[("selected", COLORS.primary)],
+    )
+    style.map(
+        "Treeview.Heading",
+        background=[("active", COLORS.surface_hover)],
+    )
+
+    # 12. Scale (Thanh trượt thế hệ)
+    style.configure(
+        "Horizontal.TScale",
+        background=COLORS.surface,
+        troughcolor=COLORS.surface_variant,
+        bordercolor=COLORS.border,
+    )
+
     return style

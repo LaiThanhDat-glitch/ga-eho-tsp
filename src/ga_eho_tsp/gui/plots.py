@@ -16,6 +16,24 @@ SCHEMATIC = "Sơ đồ minh họa, không phải vị trí địa lý"
 
 def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = None) -> None:
     """Vẽ hành trình TSP trên figure Matplotlib."""
+    if result is not None:
+        title = f"{problem.name}  •  {result.algorithm.upper()}  •  Chi phí: {result.best_distance:g}"
+        draw_route_step(figure, problem, result.best_route, title=title)
+    else:
+        title = f"{problem.name}  •  {problem.dimension} thành phố  •  Chưa chạy"
+        draw_route_step(figure, problem, None, title=title)
+
+
+def draw_route_step(
+    figure: Figure,
+    problem: TSPProblem,
+    route: Sequence[int] | None,
+    *,
+    title: str,
+    prev_route: Sequence[int] | None = None,
+    empty_message: str = "Chưa có hành trình\n(Chọn cấu hình và nhấn 'Chạy')",
+) -> None:
+    """Vẽ hành trình TSP tại một bước/thế hệ cụ thể; có thể tô nổi cạnh mới thay đổi."""
     figure.clear()
     figure.patch.set_facecolor(COLORS.chart_bg)
 
@@ -29,32 +47,46 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
             for i in range(problem.dimension)
         )
 
-    # 1. Vẽ các cạnh của tour (nếu đã chạy)
-    if result is not None:
-        tour = (*result.best_route, result.best_route[0])
-        xs = [points[i][0] for i in tour]
-        ys = [points[i][1] for i in tour]
+    has_changed_edges = False
 
-        # Đường tour chính
-        ax.plot(
-            xs,
-            ys,
-            color=COLORS.chart_route_edge,
-            linewidth=2.0,
-            alpha=0.85,
-            zorder=2,
-            solid_capstyle="round",
-            solid_joinstyle="round",
-        )
+    # 1. Vẽ các cạnh của tour (nếu có route)
+    if route is not None and len(route) == problem.dimension:
+        tour = (*route, route[0])
+        prev_edges: set[tuple[int, int]] | None = None
+        if prev_route is not None and len(prev_route) == problem.dimension:
+            prev_tour = (*prev_route, prev_route[0])
+            prev_edges = {
+                (min(prev_tour[i], prev_tour[i + 1]), max(prev_tour[i], prev_tour[i + 1]))
+                for i in range(len(prev_tour) - 1)
+            }
 
-        # Mũi tên chỉ hướng đi giữa các thành phố
         for i in range(len(tour) - 1):
             u, v = tour[i], tour[i + 1]
             p1 = points[u]
             p2 = points[v]
+            edge_key = (min(u, v), max(u, v))
+            is_new = prev_edges is not None and edge_key not in prev_edges
+            if is_new:
+                has_changed_edges = True
+
+            edge_color = COLORS.accent if is_new else COLORS.chart_route_edge
+            arrow_color = COLORS.accent if is_new else COLORS.chart_route_arrow
+            lw = 2.4 if is_new else 1.9
+            alpha = 0.95 if is_new else 0.85
+
+            ax.plot(
+                [p1[0], p2[0]],
+                [p1[1], p2[1]],
+                color=edge_color,
+                linewidth=lw,
+                alpha=alpha,
+                zorder=3 if is_new else 2,
+                solid_capstyle="round",
+                solid_joinstyle="round",
+            )
+
             dx = p2[0] - p1[0]
             dy = p2[1] - p1[1]
-            # Đặt mũi tên tại vị trí khoảng 55% đoạn đường
             start_x = p1[0] + 0.40 * dx
             start_y = p1[1] + 0.40 * dy
             end_x = p1[0] + 0.58 * dx
@@ -65,21 +97,26 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
                 xytext=(start_x, start_y),
                 arrowprops=dict(
                     arrowstyle="-|>",
-                    color=COLORS.chart_route_arrow,
+                    color=arrow_color,
                     lw=1.5,
                     mutation_scale=10,
                 ),
-                zorder=3,
+                zorder=4 if is_new else 3,
             )
 
-        title = f"{problem.name}  •  {result.algorithm.upper()}  •  Chi phí: {result.best_distance:g}"
+        if has_changed_edges:
+            ax.plot(
+                [],
+                [],
+                color=COLORS.accent,
+                linewidth=2.4,
+                label="Cạnh mới thay đổi",
+            )
     else:
-        # Chưa chạy: vẽ vòng tròn kết nối mờ gợi ý
-        title = f"{problem.name}  •  {problem.dimension} thành phố  •  Chưa chạy"
         ax.text(
             0,
             0,
-            "Chưa có hành trình\n(Chọn cấu hình và nhấn 'Chạy')",
+            empty_message,
             ha="center",
             va="center",
             fontsize=9,
@@ -93,7 +130,6 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
     node_size = 180 if problem.dimension <= 30 else (120 if problem.dimension <= 50 else 70)
     font_size = 8 if problem.dimension <= 30 else 7
 
-    # Các node thông thường
     norm_x = [points[i][0] for i in range(1, problem.dimension)]
     norm_y = [points[i][1] for i in range(1, problem.dimension)]
     if norm_x:
@@ -104,26 +140,24 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
             color=COLORS.chart_route_node,
             edgecolors=COLORS.surface,
             linewidths=1.5,
-            zorder=4,
-            alpha=0.95 if result is not None else 0.6,
+            zorder=5,
+            alpha=0.95 if route is not None else 0.6,
         )
 
-    # Đánh số thứ tự thành phố (1-based: 1..n)
     for i, (x, y) in enumerate(points):
-        label = str(i + 1)
         if i == 0:
             continue
         ax.text(
             x,
             y,
-            label,
+            str(i + 1),
             ha="center",
             va="center",
             color=COLORS.chart_route_node_text,
             fontsize=font_size,
             fontweight="bold",
             fontfamily=FONT_FAMILY,
-            zorder=5,
+            zorder=6,
         )
 
     # 3. Nút bắt đầu / kết thúc (Thành phố 1 - index 0) nổi bật
@@ -136,9 +170,8 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
         edgecolors=COLORS.surface,
         linewidths=2.0,
         label="Khởi hành / Đích (TP 1)",
-        zorder=6,
+        zorder=7,
     )
-    # Vòng tròn bao ngoài điểm bắt đầu
     ax.scatter(
         start_point[0],
         start_point[1],
@@ -147,7 +180,7 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
         edgecolors=COLORS.chart_route_start,
         linewidths=1.5,
         linestyle="--",
-        zorder=5,
+        zorder=6,
     )
     ax.text(
         start_point[0],
@@ -159,14 +192,14 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
         fontsize=font_size + 1,
         fontweight="bold",
         fontfamily=FONT_FAMILY,
-        zorder=7,
+        zorder=8,
     )
 
     ax.set_title(
         title,
         fontsize=10,
         fontweight="bold",
-        pad=16,
+        pad=14,
         color=COLORS.text,
         fontfamily=FONT_FAMILY,
     )
@@ -191,7 +224,7 @@ def draw_route(figure: Figure, problem: TSPProblem, result: RunResult | None = N
         color=COLORS.text_muted,
         fontfamily=FONT_FAMILY,
     )
-    figure.subplots_adjust(left=0.06, right=0.94, top=0.90, bottom=0.08)
+    figure.subplots_adjust(left=0.05, right=0.95, top=0.90, bottom=0.08)
 
 
 def draw_history(figure: Figure, history: Sequence[IterationStat]) -> None:

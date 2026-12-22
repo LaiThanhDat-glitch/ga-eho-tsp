@@ -36,6 +36,8 @@ def solve(problem: TSPProblem, config: GAConfig, *,
     best_index = min(range(len(population)), key=lambda i: costs[i])
     best_route, best_distance = population[best_index], costs[best_index]
     history: list[IterationStat] = []
+    best_route_history: list[dict[str, object]] = []
+    last_recorded_route: tuple[int, ...] | None = None
     completed = 0
     stagnation = 0
     mutation_rates: list[dict[str, object]] = []
@@ -45,11 +47,19 @@ def solve(problem: TSPProblem, config: GAConfig, *,
     crossover = order_crossover if config.crossover_method == "ox" else partially_mapped_crossover
 
     def record(iteration: int) -> None:
+        nonlocal last_recorded_route
         stat = IterationStat(iteration, min(costs), best_distance,
                              fsum(c / len(costs) for c in costs), evaluations,
                              perf_counter()-start,
                              current_diversity if config.adaptive_mutation else population_diversity(population))
         history.append(stat)
+        if last_recorded_route != best_route:
+            best_route_history.append({
+                "iteration": iteration,
+                "distance": best_distance,
+                "route": list(best_route),
+            })
+            last_recorded_route = best_route
         if progress_callback is not None:
             progress_callback(stat)
 
@@ -140,4 +150,5 @@ def solve(problem: TSPProblem, config: GAConfig, *,
                       "local_search_full_evaluations": local_probes,
                       "local_search_accepted_moves": local_moves,
                       "dataset_sha256": problem.metadata.get("sha256"),
-                      "initialization_atomic": True})
+                      "initialization_atomic": True,
+                      "best_route_history": best_route_history})
